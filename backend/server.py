@@ -29,6 +29,77 @@ app = FastAPI()
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Helper functions
+def extract_content_from_url(url: str, extract_images: bool = True, extract_links: bool = True):
+    """Extract content from a given URL"""
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
+        
+        response = requests.get(url, headers=headers, timeout=10)
+        response.raise_for_status()
+        
+        soup = BeautifulSoup(response.content, 'html.parser')
+        
+        # Extract title
+        title = None
+        if soup.title:
+            title = soup.title.string.strip()
+        
+        # Extract description from meta tags
+        description = None
+        meta_desc = soup.find('meta', attrs={'name': 'description'})
+        if meta_desc:
+            description = meta_desc.get('content', '').strip()
+        
+        # Remove script and style elements
+        for script in soup(["script", "style"]):
+            script.decompose()
+        
+        # Extract main content
+        content = soup.get_text()
+        # Clean up whitespace
+        content = re.sub(r'\n\s*\n', '\n\n', content)
+        content = re.sub(r' +', ' ', content)
+        content = content.strip()
+        
+        # Extract images if requested
+        images = []
+        if extract_images:
+            img_tags = soup.find_all('img')
+            for img in img_tags:
+                src = img.get('src')
+                if src:
+                    # Convert relative URLs to absolute
+                    absolute_url = urljoin(url, src)
+                    images.append(absolute_url)
+        
+        # Extract links if requested
+        links = []
+        if extract_links:
+            a_tags = soup.find_all('a', href=True)
+            for a in a_tags:
+                href = a['href']
+                if href and not href.startswith('#'):
+                    # Convert relative URLs to absolute
+                    absolute_url = urljoin(url, href)
+                    links.append(absolute_url)
+        
+        return {
+            'title': title,
+            'description': description,
+            'content': content,
+            'images': images[:20],  # Limit to first 20 images
+            'links': links[:50],    # Limit to first 50 links
+            'content_length': len(content)
+        }
+        
+    except requests.RequestException as e:
+        raise HTTPException(status_code=400, detail=f"Error fetching URL: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error processing content: {str(e)}")
+
 
 # Define Models
 class StatusCheck(BaseModel):
