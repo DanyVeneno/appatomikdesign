@@ -5,15 +5,10 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, HttpUrl
-from typing import List, Optional
+from pydantic import BaseModel, Field
+from typing import List, Optional, Dict, Any
 import uuid
 from datetime import datetime
-import requests
-from bs4 import BeautifulSoup
-import re
-from urllib.parse import urljoin, urlparse
-
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -23,204 +18,278 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+# Create the main app
+app = FastAPI(title="Atomic Design Learning Platform")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
-# Helper functions
-def extract_content_from_url(url: str, extract_images: bool = True, extract_links: bool = True):
-    """Extract content from a given URL"""
-    try:
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
-        }
-        
-        response = requests.get(url, headers=headers, timeout=10)
-        response.raise_for_status()
-        
-        soup = BeautifulSoup(response.content, 'html.parser')
-        
-        # Extract title
-        title = None
-        if soup.title:
-            title = soup.title.string.strip()
-        
-        # Extract description from meta tags
-        description = None
-        meta_desc = soup.find('meta', attrs={'name': 'description'})
-        if meta_desc:
-            description = meta_desc.get('content', '').strip()
-        
-        # Remove script and style elements
-        for script in soup(["script", "style"]):
-            script.decompose()
-        
-        # Extract main content
-        content = soup.get_text()
-        # Clean up whitespace
-        content = re.sub(r'\n\s*\n', '\n\n', content)
-        content = re.sub(r' +', ' ', content)
-        content = content.strip()
-        
-        # Extract images if requested
-        images = []
-        if extract_images:
-            img_tags = soup.find_all('img')
-            for img in img_tags:
-                src = img.get('src')
-                if src:
-                    # Convert relative URLs to absolute
-                    absolute_url = urljoin(url, src)
-                    images.append(absolute_url)
-        
-        # Extract links if requested
-        links = []
-        if extract_links:
-            a_tags = soup.find_all('a', href=True)
-            for a in a_tags:
-                href = a['href']
-                if href and not href.startswith('#'):
-                    # Convert relative URLs to absolute
-                    absolute_url = urljoin(url, href)
-                    links.append(absolute_url)
-        
-        return {
-            'title': title,
-            'description': description,
-            'content': content,
-            'images': images[:20],  # Limit to first 20 images
-            'links': links[:50],    # Limit to first 50 links
-            'content_length': len(content)
-        }
-        
-    except requests.RequestException as e:
-        raise HTTPException(status_code=400, detail=f"Error fetching URL: {str(e)}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error processing content: {str(e)}")
-
-
-# Define Models
-class StatusCheck(BaseModel):
+# Models for Atomic Design Platform
+class AtomicComponent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    name: str
+    type: str  # "atom", "molecule", "organism", "template", "page"
+    description: str
+    example_code: Optional[str] = None
+    visual_example: Optional[str] = None
+    properties: Dict[str, Any] = {}
+    parent_components: List[str] = []  # For tracking component hierarchy
+    created_at: datetime = Field(default_factory=datetime.utcnow)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-class URLExtractRequest(BaseModel):
-    url: str
-    extract_images: bool = True
-    extract_links: bool = True
-
-class ExtractedContent(BaseModel):
+class UserProgress(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    url: str
-    title: Optional[str] = None
-    description: Optional[str] = None
-    content: str
-    images: List[str] = []
-    links: List[str] = []
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
-    content_length: int = 0
+    user_session: str
+    current_stage: str  # "atoms", "molecules", "organisms", "templates", "pages"
+    completed_exercises: List[str] = []
+    score: int = 0
+    last_activity: datetime = Field(default_factory=datetime.utcnow)
 
-class ExtractedContentResponse(BaseModel):
-    id: str
-    url: str
-    title: Optional[str] = None
-    description: Optional[str] = None
-    content: str
-    images: List[str] = []
-    links: List[str] = []
-    timestamp: datetime
-    content_length: int
+class Exercise(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    stage: str
+    title: str
+    description: str
+    exercise_type: str  # "identification", "building", "quiz"
+    options: List[str] = []
+    correct_answer: str
+    explanation: str
+    difficulty: str = "beginner"
 
-# Add your routes to the router instead of directly to app
+class UserAnswer(BaseModel):
+    exercise_id: str
+    user_session: str
+    answer: str
+    is_correct: bool
+    submitted_at: datetime = Field(default_factory=datetime.utcnow)
+
+# Predefined atomic design components
+ATOMIC_COMPONENTS = [
+    # ATOMS
+    {
+        "name": "Botón Primario",
+        "type": "atom",
+        "description": "Elemento de acción principal con estilos base",
+        "example_code": '<button class="bg-blue-500 text-white px-4 py-2 rounded">Click aquí</button>',
+        "visual_example": "primary-button",
+        "properties": {"color": "blue", "padding": "medium", "rounded": True}
+    },
+    {
+        "name": "Campo de Texto",
+        "type": "atom", 
+        "description": "Input básico para entrada de texto",
+        "example_code": '<input type="text" class="border border-gray-300 px-3 py-2 rounded" placeholder="Escribe aquí">',
+        "visual_example": "text-input",
+        "properties": {"border": True, "placeholder": "text"}
+    },
+    {
+        "name": "Etiqueta",
+        "type": "atom",
+        "description": "Label para identificar campos de formulario",
+        "example_code": '<label class="text-gray-700 font-medium">Nombre:</label>',
+        "visual_example": "label",
+        "properties": {"color": "gray", "weight": "medium"}
+    },
+    # MOLECULES
+    {
+        "name": "Formulario de Búsqueda",
+        "type": "molecule",
+        "description": "Combinación de label, input y botón para búsqueda",
+        "example_code": '''<div class="flex gap-2">
+  <label class="sr-only">Buscar</label>
+  <input type="text" placeholder="Buscar..." class="border px-3 py-2 rounded">
+  <button class="bg-blue-500 text-white px-4 py-2 rounded">Buscar</button>
+</div>''',
+        "visual_example": "search-form",
+        "parent_components": ["Campo de Texto", "Botón Primario", "Etiqueta"]
+    },
+    {
+        "name": "Tarjeta de Producto",
+        "type": "molecule",
+        "description": "Componente que muestra información de un producto",
+        "example_code": '''<div class="border rounded-lg p-4 shadow-sm">
+  <img src="product.jpg" class="w-full h-32 object-cover rounded">
+  <h3 class="font-semibold mt-2">Nombre del Producto</h3>
+  <p class="text-gray-600 text-sm">Descripción corta</p>
+  <button class="bg-green-500 text-white px-3 py-1 rounded mt-2">Comprar</button>
+</div>''',
+        "visual_example": "product-card",
+        "parent_components": ["Botón Primario", "Etiqueta"]
+    },
+    # ORGANISMS
+    {
+        "name": "Header del Sitio",
+        "type": "organism",
+        "description": "Encabezado completo con logo, navegación y búsqueda",
+        "example_code": '''<header class="bg-white border-b px-6 py-4">
+  <div class="flex items-center justify-between">
+    <img src="logo.png" class="h-8" alt="Logo">
+    <nav class="hidden md:flex space-x-6">
+      <a href="#" class="text-gray-700">Inicio</a>
+      <a href="#" class="text-gray-700">Productos</a>
+      <a href="#" class="text-gray-700">Contacto</a>
+    </nav>
+    <div class="flex gap-2">
+      <input type="text" placeholder="Buscar..." class="border px-3 py-2 rounded">
+      <button class="bg-blue-500 text-white px-4 py-2 rounded">Buscar</button>
+    </div>
+  </div>
+</header>''',
+        "visual_example": "site-header",
+        "parent_components": ["Formulario de Búsqueda", "Etiqueta"]
+    }
+]
+
+# API Endpoints
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Atomic Design Learning Platform API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
-
-@api_router.post("/extract-url", response_model=ExtractedContentResponse)
-async def extract_url_content(request: URLExtractRequest):
-    """Extract content from a URL and optionally save it"""
+@api_router.get("/components", response_model=List[AtomicComponent])
+async def get_components(component_type: Optional[str] = None):
+    """Get all components or filter by type"""
     try:
-        # Extract content from URL
-        extracted_data = extract_content_from_url(
-            request.url,
-            request.extract_images,
-            request.extract_links
+        query = {}
+        if component_type:
+            query["type"] = component_type
+            
+        components = await db.atomic_components.find(query).to_list(1000)
+        if not components:
+            # Initialize with predefined components
+            for comp_data in ATOMIC_COMPONENTS:
+                component = AtomicComponent(**comp_data)
+                await db.atomic_components.insert_one(component.dict())
+            components = await db.atomic_components.find(query).to_list(1000)
+            
+        return [AtomicComponent(**comp) for comp in components]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/components/{component_id}", response_model=AtomicComponent)
+async def get_component(component_id: str):
+    """Get specific component by ID"""
+    try:
+        component = await db.atomic_components.find_one({"id": component_id})
+        if not component:
+            raise HTTPException(status_code=404, detail="Component not found")
+        return AtomicComponent(**component)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/exercises/{stage}")
+async def get_exercises(stage: str):
+    """Get exercises for specific atomic design stage"""
+    exercises = {
+        "atoms": [
+            {
+                "id": "atoms_q1",
+                "title": "Identificar Átomos",
+                "description": "¿Cuál de los siguientes es un átomo en diseño atómico?",
+                "exercise_type": "quiz",
+                "options": ["Formulario de login", "Botón", "Header del sitio", "Página de contacto"],
+                "correct_answer": "Botón",
+                "explanation": "Un botón es un átomo porque es un elemento HTML básico que no se puede descomponer más."
+            },
+            {
+                "id": "atoms_q2", 
+                "title": "Propiedades de Átomos",
+                "description": "Los átomos en diseño atómico establecen:",
+                "exercise_type": "quiz",
+                "options": ["La navegación del sitio", "Los estilos base del sistema", "La estructura de páginas", "El contenido final"],
+                "correct_answer": "Los estilos base del sistema",
+                "explanation": "Los átomos definen las propiedades fundamentales como colores, tipografías y espaciados."
+            }
+        ],
+        "molecules": [
+            {
+                "id": "molecules_q1",
+                "title": "Crear Molécula",
+                "description": "¿Qué átomos forman un formulario de búsqueda?",
+                "exercise_type": "quiz", 
+                "options": ["Label + Input + Botón", "Solo Input", "Header + Footer", "Imagen + Texto"],
+                "correct_answer": "Label + Input + Botón",
+                "explanation": "Una molécula de formulario de búsqueda combina una etiqueta, un campo de entrada y un botón."
+            },
+            {
+                "id": "molecules_q2",
+                "title": "Principio de Moléculas",
+                "description": "Las moléculas siguen el principio de:",
+                "exercise_type": "quiz",
+                "options": ["Hacer muchas cosas", "Responsabilidad única", "Ser complejas", "Incluir contenido final"],
+                "correct_answer": "Responsabilidad única", 
+                "explanation": "Las moléculas deben hacer una cosa y hacerla bien, siguiendo el principio de responsabilidad única."
+            }
+        ],
+        "organisms": [
+            {
+                "id": "organisms_q1",
+                "title": "Identificar Organismo",
+                "description": "¿Cuál es un ejemplo de organismo?",
+                "exercise_type": "quiz",
+                "options": ["Un botón", "Un input", "Header del sitio web", "Una etiqueta"],
+                "correct_answer": "Header del sitio web",
+                "explanation": "Un header es un organismo porque combina múltiples moléculas y átomos en una sección completa."
+            }
+        ]
+    }
+    
+    return exercises.get(stage, [])
+
+@api_router.post("/progress")
+async def update_progress(progress: UserProgress):
+    """Update user learning progress"""
+    try:
+        await db.user_progress.replace_one(
+            {"user_session": progress.user_session},
+            progress.dict(),
+            upsert=True
         )
-        
-        # Create the extracted content object
-        extracted_content = ExtractedContent(
-            url=request.url,
-            title=extracted_data['title'],
-            description=extracted_data['description'],
-            content=extracted_data['content'],
-            images=extracted_data['images'],
-            links=extracted_data['links'],
-            content_length=extracted_data['content_length']
-        )
-        
-        # Save to database
-        await db.extracted_content.insert_one(extracted_content.dict())
-        
-        return ExtractedContentResponse(**extracted_content.dict())
-        
-    except HTTPException:
-        raise
+        return {"message": "Progress updated successfully"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@api_router.get("/extracted-content", response_model=List[ExtractedContentResponse])
-async def get_extracted_content(limit: int = 20, skip: int = 0):
-    """Get list of previously extracted content"""
+@api_router.get("/progress/{user_session}")
+async def get_progress(user_session: str):
+    """Get user progress"""
     try:
-        cursor = db.extracted_content.find().sort("timestamp", -1).skip(skip).limit(limit)
-        extracted_items = await cursor.to_list(length=limit)
-        return [ExtractedContentResponse(**item) for item in extracted_items]
+        progress = await db.user_progress.find_one({"user_session": user_session})
+        if not progress:
+            # Create default progress
+            default_progress = UserProgress(
+                user_session=user_session,
+                current_stage="atoms",
+                completed_exercises=[],
+                score=0
+            )
+            await db.user_progress.insert_one(default_progress.dict())
+            return default_progress
+        return UserProgress(**progress)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving content: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@api_router.get("/extracted-content/{content_id}", response_model=ExtractedContentResponse)
-async def get_extracted_content_by_id(content_id: str):
-    """Get specific extracted content by ID"""
+@api_router.post("/submit-answer")
+async def submit_answer(answer: UserAnswer):
+    """Submit exercise answer"""
     try:
-        content = await db.extracted_content.find_one({"id": content_id})
-        if not content:
-            raise HTTPException(status_code=404, detail="Content not found")
-        return ExtractedContentResponse(**content)
-    except HTTPException:
-        raise
+        await db.user_answers.insert_one(answer.dict())
+        
+        # Update progress
+        progress = await db.user_progress.find_one({"user_session": answer.user_session})
+        if progress:
+            progress_obj = UserProgress(**progress)
+            if answer.exercise_id not in progress_obj.completed_exercises:
+                progress_obj.completed_exercises.append(answer.exercise_id)
+                if answer.is_correct:
+                    progress_obj.score += 10
+                await db.user_progress.replace_one(
+                    {"user_session": answer.user_session},
+                    progress_obj.dict()
+                )
+        
+        return {"message": "Answer submitted successfully", "is_correct": answer.is_correct}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving content: {str(e)}")
-
-@api_router.delete("/extracted-content/{content_id}")
-async def delete_extracted_content(content_id: str):
-    """Delete extracted content by ID"""
-    try:
-        result = await db.extracted_content.delete_one({"id": content_id})
-        if result.deleted_count == 0:
-            raise HTTPException(status_code=404, detail="Content not found")
-        return {"message": "Content deleted successfully"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error deleting content: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 # Include the router in the main app
 app.include_router(api_router)
