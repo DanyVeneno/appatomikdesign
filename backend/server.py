@@ -39,6 +39,33 @@ class StatusCheck(BaseModel):
 class StatusCheckCreate(BaseModel):
     client_name: str
 
+class URLExtractRequest(BaseModel):
+    url: str
+    extract_images: bool = True
+    extract_links: bool = True
+
+class ExtractedContent(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    url: str
+    title: Optional[str] = None
+    description: Optional[str] = None
+    content: str
+    images: List[str] = []
+    links: List[str] = []
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    content_length: int = 0
+
+class ExtractedContentResponse(BaseModel):
+    id: str
+    url: str
+    title: Optional[str] = None
+    description: Optional[str] = None
+    content: str
+    images: List[str] = []
+    links: List[str] = []
+    timestamp: datetime
+    content_length: int
+
 # Add your routes to the router instead of directly to app
 @api_router.get("/")
 async def root():
