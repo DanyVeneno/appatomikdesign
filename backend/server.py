@@ -154,6 +154,74 @@ async def get_status_checks():
     status_checks = await db.status_checks.find().to_list(1000)
     return [StatusCheck(**status_check) for status_check in status_checks]
 
+@api_router.post("/extract-url", response_model=ExtractedContentResponse)
+async def extract_url_content(request: URLExtractRequest):
+    """Extract content from a URL and optionally save it"""
+    try:
+        # Extract content from URL
+        extracted_data = extract_content_from_url(
+            request.url,
+            request.extract_images,
+            request.extract_links
+        )
+        
+        # Create the extracted content object
+        extracted_content = ExtractedContent(
+            url=request.url,
+            title=extracted_data['title'],
+            description=extracted_data['description'],
+            content=extracted_data['content'],
+            images=extracted_data['images'],
+            links=extracted_data['links'],
+            content_length=extracted_data['content_length']
+        )
+        
+        # Save to database
+        await db.extracted_content.insert_one(extracted_content.dict())
+        
+        return ExtractedContentResponse(**extracted_content.dict())
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
+
+@api_router.get("/extracted-content", response_model=List[ExtractedContentResponse])
+async def get_extracted_content(limit: int = 20, skip: int = 0):
+    """Get list of previously extracted content"""
+    try:
+        cursor = db.extracted_content.find().sort("timestamp", -1).skip(skip).limit(limit)
+        extracted_items = await cursor.to_list(length=limit)
+        return [ExtractedContentResponse(**item) for item in extracted_items]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error retrieving content: {str(e)}")
+
+@api_router.get("/extracted-content/{content_id}", response_model=ExtractedContentResponse)
+async def get_extracted_content_by_id(content_id: str):
+    """Get specific extracted content by ID"""
+    try:
+        content = await db.extracted_content.find_one({"id": content_id})
+        if not content:
+            raise HTTPException(status_code=404, detail="Content not found")
+        return ExtractedContentResponse(**content)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error retrieving content: {str(e)}")
+
+@api_router.delete("/extracted-content/{content_id}")
+async def delete_extracted_content(content_id: str):
+    """Delete extracted content by ID"""
+    try:
+        result = await db.extracted_content.delete_one({"id": content_id})
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Content not found")
+        return {"message": "Content deleted successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error deleting content: {str(e)}")
+
 # Include the router in the main app
 app.include_router(api_router)
 
