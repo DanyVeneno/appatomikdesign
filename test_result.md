@@ -102,7 +102,7 @@
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
 
-## user_problem_statement: "puedes generar una web app a partir de una url externa?"
+## user_problem_statement: "Desarrollar una Plataforma Educativa Interactiva sobre Metodología de Diseño Atómico basada en el contenido específico de la presentación de Gamma"
 
 ## backend:
   - task: "URL Content Extraction API"
